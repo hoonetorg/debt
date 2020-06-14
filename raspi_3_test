@@ -1,0 +1,53 @@
+#!/bin/bash
+BUILDIMAGE=$1
+ROOTFS=$2
+
+[ -z "$WORKDIR" ] && WORKDIR=/debt/raspi_3_test
+[ -d "$WORKDIR" ] || mkdir -p $WORKDIR
+[ -d "$WORKDIR" ] || exit 1
+
+[ -z "$BUILDIMAGE" ] && exit 1
+[ -z "$ROOTFS" ] && exit 1
+
+dpkg -l |grep -q qemu-system-arm || apt -y install qemu-system-arm
+
+TESTIMAGE="test-`basename "$BUILDIMAGE"`"
+#DTB="bcm2837-rpi-3-b-plus.dtb"
+DTB="bcm2837-rpi-3-b.dtb"
+
+tar \
+	--wildcards \
+	-xvzf ${ROOTFS} \
+	-C ${WORKDIR} \
+	.//boot/firmware/vmlinuz-* \
+	.//boot/firmware/initrd.img-* \
+	.//boot/firmware/cmdline.txt \
+	.//boot/firmware/${DTB} 
+
+KVERSION="$(basename `find ${WORKDIR}/boot/firmware/vmlinuz-*|sort|tail -1`|perl -pe 's/vmlinuz-//g')"
+
+cp ${BUILDIMAGE} ${WORKDIR}/${TESTIMAGE} 
+
+qemu-system-aarch64 \
+  -kernel ${WORKDIR}/boot/firmware/vmlinuz-${KVERSION} \
+  -initrd ${WORKDIR}/boot/firmware/initrd.img-${KVERSION} \
+  -M raspi3 -m 1024 \
+  -dtb ${WORKDIR}/boot/firmware/${DTB} \
+  -append "`cat ${WORKDIR}/boot/firmware/cmdline.txt|perl -pe 's/console=[a-zA-Z0-9,]+//g'` console=ttyAMA0 loglevel=0" \
+  -drive file=${WORKDIR}/${TESTIMAGE},format=raw,if=sd \
+  -nographic \
+  -no-reboot
+
+#qemu-system-aarch64 \
+#  -kernel ${WORKDIR}/boot/firmware/vmlinuz-${KVERSION} \
+#  -initrd ${WORKDIR}/boot/firmware/initrd.img-${KVERSION} \
+#  -m 1024 -M virt \
+#  -cpu cortex-a53 \
+#  -serial mon:stdio \
+#  -append "`cat ${WORKDIR}/boot/firmware/cmdline.txt|perl -pe 's/console=[a-zA-Z0-9,]+//g'` console=ttyAMA0" \
+#  -drive file=${WORKDIR}/${TESTIMAGE},format=raw,if=sd,id=hd-root \
+#  -device virtio-blk-device,drive=hd-root \
+#  -netdev user,id=net0,hostfwd=tcp::5022-:22 \
+#  -device virtio-net-device,netdev=net0 \
+#  -nographic \
+#  -no-reboot
